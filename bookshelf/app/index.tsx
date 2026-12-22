@@ -2,20 +2,20 @@ import { StyleSheet, Text, View, Pressable, Button, TextInput } from "react-nati
 import { useState, useEffect } from "react";
 import DateTimePicker , {DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import * as Cryoto from 'expo-crypto';
+import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
+import { initializePlannerDatabase, SUBJECTS } from "../src/data/planner-db";
 import type { Assignment } from "../src/domain/planner";
-import * as SQLite from 'expo-sqlite';
-
-interface Subject {
-  id: string;
-  title: string;
-}
-
-const SUBJECTS: Subject[] = [
-  { id: "1", title: "Databases" },
-  { id: "2", title: "Algorithms" },
-];
 
 export default function Page() {
+  return (
+    <SQLiteProvider databaseName="bookshelf.db" onInit={initializePlannerDatabase}>
+      <PlannerScreen />
+    </SQLiteProvider>
+  );
+}
+
+function PlannerScreen() {
+  const db = useSQLiteContext();
   const [assignmentTitle, setAssignmentTitle] = useState("");
   const [savedAssignments, setSavedAssignments] = useState<Assignment[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export default function Page() {
   
   const selectedSubject = SUBJECTS.find((subject) => subject.id === titleId);
 
-  async function handleSave(db : SQLite.SQLiteDatabase) {
+  async function handleSave() {
     if (isSaving) return; // Prevent multiple saves
 
     const trimTitle = assignmentTitle.trim();
@@ -82,13 +82,13 @@ export default function Page() {
     try {
       if (existingAssignment) {
         await db.runAsync(
-          'UPDATE assignments SET subjectId = ?, title = ?, dueAtMs = ? WHERE id = ?',
+          'UPDATE assignments SET subject_id = ?, title = ?, due_at_ms = ? WHERE id = ?',
           [newAssignment.subjectId, newAssignment.title, newAssignment.dueAtMs, newAssignment.id]
         );
         setEditId(null);        
       } else {
         await db.runAsync(
-          'INSERT INTO assignments (id, subjectId, title, dueAtMs, done) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO assignments (id, subject_id, title, due_at_ms, done) VALUES (?, ?, ?, ?, ?)',
           [newAssignment.id, newAssignment.subjectId, newAssignment.title, newAssignment.dueAtMs, newAssignment.done]
         )
       }
@@ -101,11 +101,6 @@ export default function Page() {
       console.error("Error saving assignment:", err);
     }
     setIsSaving(false);
-  }
-
-  async function saveAssignment() {
-    const db = await SQLite.openDatabaseAsync("bookshelf.db");
-    await handleSave(db);
   }
 
   function handleEdit(item: Assignment) {
@@ -176,7 +171,7 @@ export default function Page() {
           <Text style={styles.subtitle}>Stored: {selectedSubject.title}</Text>
         )}
 
-        <Button title="Save" onPress={saveAssignment} />
+        <Button title="Save" onPress={handleSave} disabled={isSaving} />
         {error ? <Text>{error}</Text>: null}
 
         {savedAssignments.map(item => (
