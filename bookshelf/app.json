@@ -1,16 +1,18 @@
 {
   "expo": {
     "name": "bookshelf",
-    "slug": "bookshelf",
+    "slug": "project1",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "bookshelf",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.shier777.bookshelf",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.shier777.bookshelf",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -32,11 +34,24 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-sqlite",
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "33736a6a-8ce2-4b48-96b0-6a594e58994b"
+      }
+    },
+    "owner": "shier777"
   }
 }
