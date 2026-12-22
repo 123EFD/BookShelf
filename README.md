@@ -19,6 +19,8 @@ This repository currently contains the design and learning exercises. The app, s
 
 For your **first study session**, work through [the first screen](docs/01-offline-planner.md#first-screen) using three sample assignments. Leave the timer, accounts and server for later. Each row above is a separate milestone.
 
+The [offline planner issue tracker](docs/planner-issue-tracker.md) records the current bugs, proposed fixes and checks for closing them.
+
 ## How the parts fit together
 
 ```mermaid

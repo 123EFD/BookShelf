@@ -1,4 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
+import type { Assignment } from "../domain/planner";
+
+type AssignmentRow = Omit<Assignment, "done"> & { done: number };
 
 export const SUBJECTS = [
   { id: "1", title: "Databases" },
@@ -35,4 +38,40 @@ export async function initializePlannerDatabase(db: SQLiteDatabase) {
       );
     }
   });
+}
+
+export async function loadAssignments(db: SQLiteDatabase): Promise<Assignment[]> {
+  const rows = await db.getAllAsync<AssignmentRow>(`
+    SELECT id, subject_id AS subjectId, title, due_at_ms AS dueAtMs, done
+    FROM assignments
+    ORDER BY rowid
+  `);
+
+  return rows.map(row => ({ ...row, done: row.done === 1 }));
+}
+
+export async function insertAssignment(db: SQLiteDatabase, assignment: Assignment) {
+  await db.runAsync(
+    "INSERT INTO assignments (id, subject_id, title, due_at_ms, done) VALUES (?, ?, ?, ?, ?)",
+    [assignment.id, assignment.subjectId, assignment.title, assignment.dueAtMs, Number(assignment.done)]
+  );
+}
+
+export async function updateAssignment(db: SQLiteDatabase, assignment: Assignment) {
+  const result = await db.runAsync(
+    "UPDATE assignments SET subject_id = ?, title = ?, due_at_ms = ? WHERE id = ?",
+    [assignment.subjectId, assignment.title, assignment.dueAtMs, assignment.id]
+  );
+
+  if (result.changes !== 1) {
+    throw new Error("The assignment no longer exists.");
+  }
+}
+
+export async function updateAssignmentCompletion(db: SQLiteDatabase, id: string, done: boolean) {
+  const result = await db.runAsync("UPDATE assignments SET done = ? WHERE id = ?", [Number(done), id]);
+
+  if (result.changes !== 1) {
+    throw new Error("The assignment no longer exists.");
+  }
 }

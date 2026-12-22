@@ -1,9 +1,16 @@
-import { StyleSheet, Text, View, Pressable, Button, TextInput } from "react-native";
-import { useState, useEffect } from "react";
-import DateTimePicker , {DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import * as Cryoto from 'expo-crypto';
+import { Platform, StyleSheet, Text, View, Pressable, Button, TextInput } from "react-native";
+import { useState, useEffect, useRef } from "react";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import * as Crypto from "expo-crypto";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
-import { initializePlannerDatabase, SUBJECTS } from "../src/data/planner-db";
+import {
+  initializePlannerDatabase,
+  insertAssignment,
+  loadAssignments,
+  SUBJECTS,
+  updateAssignment,
+  updateAssignmentCompletion,
+} from "../src/data/planner-db";
 import type { Assignment } from "../src/domain/planner";
 
 export default function Page() {
@@ -20,38 +27,48 @@ function PlannerScreen() {
   const [savedAssignments, setSavedAssignments] = useState<Assignment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [titleId, setTitleId] = useState("");
-  const [date, setDate] = useState<Date | null>(null);
+  const [date, setDate] = useState(() => new Date());
   const [mode, setMode] = useState<"date" | "time">("date");
   const [show, setShow] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null); //null means adding new assignment
-  const [toggleDone, setToggleDone] = useState(false); // State to trigger re-render when toggling done status
-  const [isSaving, setIsSaving] = useState(false); 
+  const [editId, setEditId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const writeInProgress = useRef(false);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
-    setDate(new Date());
-  }, []);
-  //useEffect to update the date when the user selects a new date or time
+    let active = true;
 
-  const onChange = (event: DateTimePickerEvent, selectedDate: Date | undefined) => {
-     // Update the date only if the user pressed "OK" / selected a date
-    if (event.type === "set" && selectedDate) {
-      setDate(selectedDate);
+    async function loadSavedAssignments() {
+      try {
+        const assignments = await loadAssignments(db);
+        if (active) {
+          setSavedAssignments(assignments);
+          setLoadStatus("ready");
+        }
+      } catch {
+        if (active) setLoadStatus("failed");
+      }
     }
-  };
 
-  const dueDate = date ? date.getTime() : NaN;
+    void loadSavedAssignments();
+    return () => {
+      active = false;
+    };
+  }, [db, loadAttempt]);
 
   const showMode = (currentMode: "date" | "time") => {
     setShow(true);
     setMode(currentMode);
   };
-  
+
   const selectedSubject = SUBJECTS.find((subject) => subject.id === titleId);
 
   async function handleSave() {
-    if (isSaving) return; // Prevent multiple saves
+    if (loadStatus !== "ready" || writeInProgress.current) return;
 
     const trimTitle = assignmentTitle.trim();
+    const dueAtMs = date.getTime();
 
     if (!selectedSubject) {
       setError("Please select a subject.");
@@ -63,44 +80,45 @@ function PlannerScreen() {
       return;
     }
 
-    if (!Number.isFinite(dueDate)) {
+    if (!Number.isFinite(dueAtMs)) {
       setError("Please select a valid date and time.");
       return;
     }
 
     const existingAssignment = savedAssignments.find(item => item.id === editId);
-
-    const newAssignment: Assignment = {
-      id: existingAssignment?.id ?? Cryoto.randomUUID(),
-      subjectId: titleId,
-      title: trimTitle,
-      dueAtMs: dueDate,
-      done: existingAssignment?.done ?? false,
-    };
-
-    setIsSaving(true);
-    try {
-      if (existingAssignment) {
-        await db.runAsync(
-          'UPDATE assignments SET subject_id = ?, title = ?, due_at_ms = ? WHERE id = ?',
-          [newAssignment.subjectId, newAssignment.title, newAssignment.dueAtMs, newAssignment.id]
-        );
-        setEditId(null);        
-      } else {
-        await db.runAsync(
-          'INSERT INTO assignments (id, subject_id, title, due_at_ms, done) VALUES (?, ?, ?, ?, ?)',
-          [newAssignment.id, newAssignment.subjectId, newAssignment.title, newAssignment.dueAtMs, newAssignment.done]
-        )
-      }
-
-      setSavedAssignments(previous => existingAssignment
-        ? previous.map(item => item.id === editId ? newAssignment : item)
-        : [...previous, newAssignment]);      
-
-    } catch (err) {
-      console.error("Error saving assignment:", err);
+    if (editId !== null && !existingAssignment) {
+      setError("This assignment is no longer available to edit.");
+      return;
     }
-    setIsSaving(false);
+
+    writeInProgress.current = true;
+    setIsSaving(true);
+    setError(null);
+    try {
+      const assignment: Assignment = {
+        id: existingAssignment?.id ?? Crypto.randomUUID(),
+        subjectId: selectedSubject.id,
+        title: trimTitle,
+        dueAtMs,
+        done: existingAssignment?.done ?? false,
+      };
+
+      if (existingAssignment) {
+        await updateAssignment(db, assignment);
+        setSavedAssignments(previous =>
+          previous.map(item => item.id === assignment.id ? assignment : item)
+        );
+        setEditId(null);
+      } else {
+        await insertAssignment(db, assignment);
+        setSavedAssignments(previous => [...previous, assignment]);
+      }
+    } catch {
+      setError("Couldn't save the assignment. Try again.");
+    } finally {
+      writeInProgress.current = false;
+      setIsSaving(false);
+    }
   }
 
   function handleEdit(item: Assignment) {
@@ -110,36 +128,62 @@ function PlannerScreen() {
     setDate(new Date(item.dueAtMs));
   }
 
-  function checkBoxToggle(item: Assignment) {
-    setSavedAssignments(previous => previous.map(a => a.id === item.id ? { ...a, done: !a.done } : a));
-    setToggleDone(!toggleDone);
+  async function checkBoxToggle(item: Assignment) {
+    if (loadStatus !== "ready" || writeInProgress.current) return;
+
+    const done = !item.done;
+    writeInProgress.current = true;
+    setIsSaving(true);
+    setError(null);
+    try {
+      await updateAssignmentCompletion(db, item.id, done);
+      setSavedAssignments(previous =>
+        previous.map(row => row.id === item.id ? { ...row, done } : row)
+      );
+    } catch {
+      setError("Couldn't update the completion status. Try again.");
+    } finally {
+      writeInProgress.current = false;
+      setIsSaving(false);
+    }
   }
 
   return (
     <View style={styles.container}>
       <View style={styles.main}>
         <Text style={styles.title}>BookShelf</Text>
-        <Text style={styles.subtitle}>Selected: {date?.toLocaleString() || "No date selected"}</Text>
+        <Text style={styles.subtitle}>Selected: {date.toLocaleString()}</Text>
 
-        {show && date && (
-          <DateTimePicker
-            value={date}
-            mode={mode}
-            is24Hour={true}
-            onValueChange={(_event, selectedDate) => setDate(selectedDate)}
-          />
+        {show && (
+          <>
+            <DateTimePicker
+              value={date}
+              mode={mode}
+              is24Hour={true}
+              onValueChange={(_event, selectedDate) => {
+                setDate(selectedDate);
+                if (Platform.OS === "android") setShow(false);
+              }}
+              onDismiss={() => setShow(false)}
+            />
+            {Platform.OS === "ios" && (
+              <Button title="Close picker" onPress={() => setShow(false)} />
+            )}
+          </>
         )}
 
         <View style={styles.buttonGroup}>
           <Pressable
             onPress={() => showMode("date")}
             style={styles.button}
+            disabled={isSaving}
           >
             <Text style={styles.buttonText}>Select Date</Text>
           </Pressable>
           <Pressable
             onPress={() => showMode("time")}
             style={styles.button}
+            disabled={isSaving}
           >
             <Text style={styles.buttonText}>Select Time</Text>
           </Pressable>
@@ -152,6 +196,7 @@ function PlannerScreen() {
               key={subject.id}
               onPress={() => setTitleId(subject.id)}
               style={[styles.button, isSelected && styles.selectedButton]}
+              disabled={isSaving}
             >
               <Text style={[styles.buttonText, isSelected && styles.selectedButtonText]}>
                 {subject.title}
@@ -165,20 +210,39 @@ function PlannerScreen() {
           style={{ height: 40, borderColor: 'gray', borderWidth: 1, marginBottom: 12, paddingHorizontal: 8, fontSize: 25 }}
           value={assignmentTitle}
           onChangeText={setAssignmentTitle}
+          editable={!isSaving}
           placeholder={selectedSubject ? `Enter a title for ${selectedSubject.title}` : "Select a subject first"}
         />
         {selectedSubject && (
           <Text style={styles.subtitle}>Stored: {selectedSubject.title}</Text>
         )}
 
-        <Button title="Save" onPress={handleSave} disabled={isSaving} />
-        {error ? <Text>{error}</Text>: null}
+        <Button
+          title={isSaving ? "Saving…" : editId ? "Save changes" : "Save"}
+          onPress={handleSave}
+          disabled={isSaving || show || loadStatus !== "ready"}
+        />
+        {error && <Text accessibilityRole="alert">{error}</Text>}
+        {loadStatus === "loading" && <Text>Loading assignments…</Text>}
+        {loadStatus === "failed" && (
+          <>
+            <Text accessibilityRole="alert">Unable to load assignments.</Text>
+            <Button title="Retry loading" onPress={() => {
+              setLoadStatus("loading");
+              setLoadAttempt(attempt => attempt + 1);
+            }} />
+          </>
+        )}
 
         {savedAssignments.map(item => (
           <View key={item.id}>
             <Text>{item.title}</Text>
-            <Button title="Edit" onPress={() => handleEdit(item)} />
-            <Button title={item.done ? "Mark as Not Done" : "Mark as Done"} onPress={() => checkBoxToggle(item)} />
+            <Button title="Edit" onPress={() => handleEdit(item)} disabled={isSaving || show} />
+            <Button
+              title={item.done ? "Mark as Not Done" : "Mark as Done"}
+              onPress={() => checkBoxToggle(item)}
+              disabled={isSaving}
+            />
           </View>
         ))}
       </View>
