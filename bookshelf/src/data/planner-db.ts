@@ -1,11 +1,13 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import type { Assignment } from "../domain/planner";
 
-type AssignmentRow = Omit<Assignment, "done"> & { done: number };
+export type Subject = { id: string; name: string };
+export type PlannerAssignment = Assignment & { subjectName: string };
+type AssignmentRow = Omit<PlannerAssignment, "done"> & { done: number };
 
-export const SUBJECTS = [
-  { id: "1", title: "Databases" },
-  { id: "2", title: "Algorithms" },
+const INITIAL_SUBJECTS: Subject[] = [
+  { id: "1", name: "Databases" },
+  { id: "2", name: "Algorithms" },
 ];
 
 export async function initializePlannerDatabase(db: SQLiteDatabase) {
@@ -31,21 +33,32 @@ export async function initializePlannerDatabase(db: SQLiteDatabase) {
         ON assignments(done, due_at_ms, id);
     `);
 
-    for (const subject of SUBJECTS) {
+    for (const subject of INITIAL_SUBJECTS) {
       await db.runAsync(
         "INSERT INTO subjects (id, name) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
-        [subject.id, subject.title]
+        [subject.id, subject.name]
       );
     }
   });
 }
 
-export async function loadAssignments(db: SQLiteDatabase): Promise<Assignment[]> {
-  const rows = await db.getAllAsync<AssignmentRow>(`
-    SELECT id, subject_id AS subjectId, title, due_at_ms AS dueAtMs, done
-    FROM assignments
-    ORDER BY rowid
-  `);
+export function loadSubjects(db: SQLiteDatabase) {
+  return db.getAllAsync<Subject>("SELECT id, name FROM subjects ORDER BY name, id");
+}
+
+export async function loadAssignments(
+  db: SQLiteDatabase,
+  subjectId: string | null = null,
+): Promise<PlannerAssignment[]> {
+  const rows = await db.getAllAsync<AssignmentRow>(
+    `SELECT a.id, a.subject_id AS subjectId, a.title,
+            a.due_at_ms AS dueAtMs, a.done, s.name AS subjectName
+     FROM assignments AS a
+     JOIN subjects AS s ON s.id = a.subject_id
+     WHERE ($subjectId IS NULL OR a.subject_id = $subjectId)
+     ORDER BY a.done, a.due_at_ms, a.id`,
+    { $subjectId: subjectId }
+  );
 
   return rows.map(row => ({ ...row, done: row.done === 1 }));
 }
@@ -57,7 +70,7 @@ export async function insertAssignment(db: SQLiteDatabase, assignment: Assignmen
   );
 }
 
-export async function updateAssignment(db: SQLiteDatabase, assignment: Assignment) {
+export async function updateAssignment(db: SQLiteDatabase, assignment: Omit<Assignment, "done">) {
   const result = await db.runAsync(
     "UPDATE assignments SET subject_id = ?, title = ?, due_at_ms = ? WHERE id = ?",
     [assignment.subjectId, assignment.title, assignment.dueAtMs, assignment.id]

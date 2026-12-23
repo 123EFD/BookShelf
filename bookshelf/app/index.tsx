@@ -7,9 +7,11 @@ import {
   initializePlannerDatabase,
   insertAssignment,
   loadAssignments,
-  SUBJECTS,
+  loadSubjects,
   updateAssignment,
   updateAssignmentCompletion,
+  type PlannerAssignment,
+  type Subject,
 } from "../src/data/planner-db";
 import type { Assignment } from "../src/domain/planner";
 
@@ -24,7 +26,7 @@ export default function Page() {
 function PlannerScreen() {
   const db = useSQLiteContext();
   const [assignmentTitle, setAssignmentTitle] = useState("");
-  const [savedAssignments, setSavedAssignments] = useState<Assignment[]>([]);
+  const [savedAssignments, setSavedAssignments] = useState<PlannerAssignment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [titleId, setTitleId] = useState("");
   const [date, setDate] = useState(() => new Date());
@@ -35,15 +37,21 @@ function PlannerScreen() {
   const writeInProgress = useRef(false);
   const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [filterSubjectId, setFilterSubjectId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
 
     async function loadSavedAssignments() {
       try {
-        const assignments = await loadAssignments(db);
+        const [subjectRows, assignmentRows] = await Promise.all([
+          loadSubjects(db),
+          loadAssignments(db, filterSubjectId),
+        ]);
         if (active) {
-          setSavedAssignments(assignments);
+          setSubjects(subjectRows);
+          setSavedAssignments(assignmentRows);
           setLoadStatus("ready");
         }
       } catch {
@@ -55,14 +63,25 @@ function PlannerScreen() {
     return () => {
       active = false;
     };
-  }, [db, loadAttempt]);
+  }, [db, filterSubjectId, loadAttempt]);
+
+  function chooseFilter(id: string | null) {
+    if (id === filterSubjectId) return;
+    setLoadStatus("loading");
+    setFilterSubjectId(id);
+  }
+
+  function reloadPlanner() {
+    setLoadStatus("loading");
+    setLoadAttempt(attempt => attempt + 1);
+  }
 
   const showMode = (currentMode: "date" | "time") => {
     setShow(true);
     setMode(currentMode);
   };
 
-  const selectedSubject = SUBJECTS.find((subject) => subject.id === titleId);
+  const selectedSubject = subjects.find((subject) => subject.id === titleId);
 
   async function handleSave() {
     if (loadStatus !== "ready" || writeInProgress.current) return;
@@ -85,34 +104,24 @@ function PlannerScreen() {
       return;
     }
 
-    const existingAssignment = savedAssignments.find(item => item.id === editId);
-    if (editId !== null && !existingAssignment) {
-      setError("This assignment is no longer available to edit.");
-      return;
-    }
-
     writeInProgress.current = true;
     setIsSaving(true);
     setError(null);
     try {
-      const assignment: Assignment = {
-        id: existingAssignment?.id ?? Crypto.randomUUID(),
+      const fields = {
         subjectId: selectedSubject.id,
         title: trimTitle,
         dueAtMs,
-        done: existingAssignment?.done ?? false,
       };
 
-      if (existingAssignment) {
-        await updateAssignment(db, assignment);
-        setSavedAssignments(previous =>
-          previous.map(item => item.id === assignment.id ? assignment : item)
-        );
+      if (editId !== null) {
+        await updateAssignment(db, { id: editId, ...fields });
         setEditId(null);
       } else {
-        await insertAssignment(db, assignment);
-        setSavedAssignments(previous => [...previous, assignment]);
+        await insertAssignment(db, { id: Crypto.randomUUID(), ...fields, done: false });
       }
+
+      reloadPlanner();
     } catch {
       setError("Couldn't save the assignment. Try again.");
     } finally {
@@ -137,9 +146,7 @@ function PlannerScreen() {
     setError(null);
     try {
       await updateAssignmentCompletion(db, item.id, done);
-      setSavedAssignments(previous =>
-        previous.map(row => row.id === item.id ? { ...row, done } : row)
-      );
+      reloadPlanner();
     } catch {
       setError("Couldn't update the completion status. Try again.");
     } finally {
@@ -189,7 +196,7 @@ function PlannerScreen() {
           </Pressable>
         </View>
 
-        {SUBJECTS.map((subject) => {
+        {subjects.map((subject) => {
           const isSelected = subject.id === titleId;
           return (
             <Pressable
@@ -199,7 +206,7 @@ function PlannerScreen() {
               disabled={isSaving}
             >
               <Text style={[styles.buttonText, isSelected && styles.selectedButtonText]}>
-                {subject.title}
+                {subject.name}
               </Text>
             </Pressable>
           );
@@ -211,10 +218,10 @@ function PlannerScreen() {
           value={assignmentTitle}
           onChangeText={setAssignmentTitle}
           editable={!isSaving}
-          placeholder={selectedSubject ? `Enter a title for ${selectedSubject.title}` : "Select a subject first"}
+          placeholder={selectedSubject ? `Enter a title for ${selectedSubject.name}` : "Select a subject first"}
         />
         {selectedSubject && (
-          <Text style={styles.subtitle}>Stored: {selectedSubject.title}</Text>
+          <Text style={styles.subtitle}>Stored: {selectedSubject.name}</Text>
         )}
 
         <Button
@@ -223,20 +230,31 @@ function PlannerScreen() {
           disabled={isSaving || show || loadStatus !== "ready"}
         />
         {error && <Text accessibilityRole="alert">{error}</Text>}
+        <Text>Filter assignments</Text>
+        <View style={styles.buttonGroup}>
+          <Button title="All" onPress={() => chooseFilter(null)} disabled={isSaving || filterSubjectId === null} />
+          {subjects.map(subject => (
+            <Button
+              key={subject.id}
+              title={subject.name}
+              onPress={() => chooseFilter(subject.id)}
+              disabled={isSaving || filterSubjectId === subject.id}
+            />
+          ))}
+        </View>
+
         {loadStatus === "loading" && <Text>Loading assignments…</Text>}
         {loadStatus === "failed" && (
           <>
-            <Text accessibilityRole="alert">Unable to load assignments.</Text>
-            <Button title="Retry loading" onPress={() => {
-              setLoadStatus("loading");
-              setLoadAttempt(attempt => attempt + 1);
-            }} />
+            <Text accessibilityRole="alert">Unable to load planner data.</Text>
+            <Button title="Retry loading" onPress={reloadPlanner} />
           </>
         )}
 
-        {savedAssignments.map(item => (
+        {loadStatus === "ready" && savedAssignments.map(item => (
           <View key={item.id}>
             <Text>{item.title}</Text>
+            <Text>{item.subjectName}</Text>
             <Button title="Edit" onPress={() => handleEdit(item)} disabled={isSaving || show} />
             <Button
               title={item.done ? "Mark as Not Done" : "Mark as Done"}
