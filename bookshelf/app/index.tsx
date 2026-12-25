@@ -1,4 +1,4 @@
-import { Platform, StyleSheet, Text, View, Pressable, Button, TextInput } from "react-native";
+import { Platform, StyleSheet, Text, View, Pressable, Button, TextInput, ScrollView } from "react-native";
 import { useState, useEffect, useRef, useCallback } from "react";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import * as Crypto from "expo-crypto";
@@ -76,7 +76,6 @@ function PlannerScreen() {
 
     async function loadSavedAssignments() {
       try {
-        if (loadAttempt === 0) throw new Error("Simulated read failure");
         const [subjectRows, assignmentRows] = await Promise.all([
           loadSubjects(db),
           loadAssignments(db, filterSubjectId),
@@ -187,7 +186,7 @@ function PlannerScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.scrollView} contentContainerStyle={styles.container}>
       <View style={styles.main}>
         <Text style={styles.title}>BookShelf</Text>
         <Text style={styles.subtitle}>Selected: {date.toLocaleString()}</Text>
@@ -288,6 +287,7 @@ function PlannerScreen() {
             {item.rows.length === 0 && <Text>No assignments</Text> }
             {item.rows.map(item => (
               <View key={item.id}>
+                <Text style={styles.assignmentTitle}>{item.title}</Text>
                 <Text>{item.subjectName}  · {new Date(item.dueAtMs).toLocaleString()}</Text>
                 <Button title="Edit" onPress={() => handleEdit(item)} disabled={isSaving || show} />
                 <Button
@@ -300,21 +300,21 @@ function PlannerScreen() {
           </View>
         ))}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     alignItems: "center",
     padding: 24,
   },
-  main: {
+  scrollView: {
     flex: 1,
-    justifyContent: "center",
+  },
+  main: {
+    width: "100%",
     maxWidth: 960,
-    marginHorizontal: "auto",
   },
   title: {
     fontSize: 64,
@@ -345,5 +345,9 @@ const styles = StyleSheet.create({
   buttonGroup: {
     flexDirection: "row",
     gap: 12,
+  },
+  assignmentTitle: {
+    fontWeight: "bold",
+    fontSize: 16,
   }
 });

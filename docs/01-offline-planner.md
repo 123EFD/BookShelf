@@ -6,7 +6,7 @@
 
 ## Set up the mobile project
 
-Install Node.js LTS and use a phone with a compatible Expo Go version or an Android emulator. Run these PowerShell commands once from the BookShelf folder when you are ready to start coding.
+Install Node.js LTS and use an iPhone with a compatible Expo Go version. Run these PowerShell commands once from the BookShelf folder when you are ready to start coding.
 
 ```powershell
 npx create-expo-app@latest mobile --template blank-typescript
@@ -15,7 +15,7 @@ npx expo install expo-sqlite expo-crypto
 npx expo start
 ```
 
-The first command creates a TypeScript app in a new folder. The last starts the development server. Open the app from the QR code on a phone on the same network, or press `a` with an Android emulator running. Change the text in `App.tsx` and check that the screen updates before continuing. See [Expo project templates](https://docs.expo.dev/more/create-expo/) and [starting the development server](https://docs.expo.dev/get-started/start-developing/).
+The first command creates a TypeScript app in a new folder. The last starts the development server. Open the app from the QR code on an iPhone on the same network. Change the text in `App.tsx` and check that the screen updates before continuing. See [Expo project templates](https://docs.expo.dev/more/create-expo/) and [starting the development server](https://docs.expo.dev/get-started/start-developing/).
 
 ## First screen
 
@@ -138,6 +138,6 @@ ORDER BY a.due_at_ms, a.id;
 | Save a blank title or an unknown subject ID. | The write fails and no invalid row appears. |
 | Complete the earliest task, then reopen it. | It moves between sections and returns to its original place. |
 | Turn off networking while the app is open and add a task. | The save succeeds immediately. |
-| Fully close and reopen an installed build with its app code bundled, still offline. | The task is still there. Expo Go may need the development server to reload JavaScript, so use a standalone build for this last check. |
+| Fully close and reopen an installed iOS build with its app code bundled, still offline. | The task is still there. Expo Go may need the development server to reload JavaScript, so use a standalone build for this last check. |
 
 **Ready to continue?** You should be able to explain what survives a restart, why a task has an ID and how the query chooses the first row. Next, use the same subject IDs for [focus sessions](02-study-tools.md#focus-timer).
